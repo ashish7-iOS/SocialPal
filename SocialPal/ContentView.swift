@@ -241,22 +241,21 @@ struct ContentView: View {
         
         let otherUsers = users.filter { !$0.isCurrentUser }
         
-        // Score users based on hobby overlap, team proximity, and past interactions
         let scoredUsers = otherUsers.map { user -> (User, Double) in
             var score = 0.0
             
-            // Hobby overlap
+            // Hobby overlap (50% weight)
             let commonHobbies = Set(currentUser.hobbies).intersection(Set(user.hobbies))
             score += Double(commonHobbies.count) * 0.5
             
-            // Team proximity
+            // Team proximity (20% weight)
             if currentUser.team == user.team {
-                score += 1.0
+                score += 0.2
             } else if currentUser.team.components(separatedBy: " ").first == user.team.components(separatedBy: " ").first {
-                score += 0.5
+                score += 0.1
             }
             
-            // Past interactions
+            // Past interactions (30% weight)
             let pastInteractions = interactions.filter { interaction in
                 (interaction.creator?.id == currentUser.id && interaction.participants.contains { $0.id == user.id }) ||
                 (interaction.creator?.id == user.id && interaction.participants.contains { $0.id == currentUser.id })
