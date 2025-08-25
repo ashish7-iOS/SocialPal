@@ -10,33 +10,9 @@
 		18EFB3D02E5B352000D72DF1 /* SocialPal.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SocialPal.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
-/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		18EFB4002E5B445C00D72DF1 /* Exceptions for "SocialPal" folder in "SocialPal" target */ = {
-			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
-			membershipExceptions = (
-				README.md,
-			);
-			target = 18EFB3CF2E5B352000D72DF1 /* SocialPal */;
-		};
-/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
-
-/* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-		18EFB4012E5B445C00D72DF1 /* Exceptions for "SocialPal" folder in "Compile Sources" phase from "SocialPal" target */ = {
-			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
-			buildPhase = 18EFB3CC2E5B352000D72DF1 /* Sources */;
-			membershipExceptions = (
-				README.md,
-			);
-		};
-/* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		18EFB3D22E5B352000D72DF1 /* SocialPal */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			exceptions = (
-				18EFB4002E5B445C00D72DF1 /* Exceptions for "SocialPal" folder in "SocialPal" target */,
-				18EFB4012E5B445C00D72DF1 /* Exceptions for "SocialPal" folder in "Compile Sources" phase from "SocialPal" target */,
-			);
 			path = SocialPal;
 			sourceTree = "<group>";
 		};
