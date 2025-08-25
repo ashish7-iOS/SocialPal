@@ -186,52 +186,6 @@ struct InteractionCreationView: View {
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
-//    private var optionsSection: some View {
-//        VStack(alignment: .leading, spacing: 12) {
-//            Text("Options")
-//                .font(.headline)
-//                .fontWeight(.semibold)
-//            
-//            VStack(spacing: 8) {
-//                ForEach(Array(viewModel.options.enumerated()), id: \.offset) { index, option in
-//                    HStack(spacing: 8) {
-//                        TextField("Option \(index + 1)", text: Binding(
-//                            get: { viewModel.options[index] },
-//                            set: { viewModel.options[index] = $0 }
-//                        ))
-//                        .textFieldStyle(.roundedBorder)
-//                        
-//                        if viewModel.options.count > 2 {
-//                            Button {
-//                                viewModel.options.remove(at: index)
-//                            } label: {
-//                                Image(systemName: "xmark.circle.fill")
-//                                    .foregroundStyle(.red)
-//                            }
-//                            .buttonStyle(.plain)
-//                        }
-//                    }
-//                }
-//                
-//                Button {
-//                    viewModel.options.append("")
-//                } label: {
-//                    HStack(spacing: 4) {
-//                        Image(systemName: "plus")
-//                            .font(.caption)
-//                        Text("Add Option")
-//                            .font(.subheadline)
-//                    }
-//                    .foregroundStyle(.blue)
-//                    .padding(.vertical, 8)
-//                }
-//                .buttonStyle(.plain)
-//            }
-//        }
-//        .padding()
-//        .background(Color(.systemBackground))
-//        .clipShape(RoundedRectangle(cornerRadius: 12))
-//    }
     
     // MARK: - Recipients Section
     private var recipientsSection: some View {
