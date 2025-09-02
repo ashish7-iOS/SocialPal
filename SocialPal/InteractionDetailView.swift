@@ -5,17 +5,41 @@
 //  Created by Ashish Karna on 24/08/2025.
 //
 
+//
+//  InteractionDetailIntegration.swift
+//  SocialPal
+//
+//  InteractionDetailView API Integration Only
+//
 
 import SwiftUI
 import SwiftData
 
+// MARK: - Updated InteractionDetailView with API Integration
 struct InteractionDetailView: View {
     @Bindable var interaction: Interaction
     let currentUser: User?
     let onOpenChat: (Interaction) -> Void
     
-    @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+    
+    @State private var isSubmittingResponse = false
+    @State private var errorMessage: String?
+    @State private var showSuccessMessage = false
+    
+    // Repository injection
+    @State private var repository: SocialPalRepository
+    
+    init(interaction: Interaction,
+         currentUser: User?,
+         onOpenChat: @escaping (Interaction) -> Void,
+         repository: SocialPalRepository? = nil,
+         modelContext: ModelContext) {
+        self.interaction = interaction
+        self.currentUser = currentUser
+        self.onOpenChat = onOpenChat
+        self._repository = State(initialValue: repository ?? SocialPalRepository(modelContext: modelContext))
+    }
     
     private var hasResponded: Bool {
         guard let currentUser = currentUser else { return false }
@@ -26,6 +50,16 @@ struct InteractionDetailView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
+                    // Success Message
+                    if showSuccessMessage {
+                        successBanner
+                    }
+                    
+                    // Error Message
+                    if let errorMessage = errorMessage {
+                        errorBanner(errorMessage)
+                    }
+                    
                     // Header
                     headerSection
                     
@@ -41,8 +75,10 @@ struct InteractionDetailView: View {
                     responsesSection
                     
                     // Response Options (if not responded)
-                    if !hasResponded {
+                    if !hasResponded && !isSubmittingResponse {
                         responseOptionsSection
+                    } else if isSubmittingResponse {
+                        submittingResponseSection
                     }
                 }
                 .padding()
@@ -57,15 +93,80 @@ struct InteractionDetailView: View {
                     } label: {
                         Label("Open Chat", systemImage: "bubble.left.and.bubble.right")
                     }
+                    .disabled(isSubmittingResponse)
                 }
                 
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Done") {
                         dismiss()
                     }
+                    .disabled(isSubmittingResponse)
                 }
             }
         }
+    }
+    
+    // MARK: - Success Banner
+    private var successBanner: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .font(.system(size: 16))
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Response Submitted")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                
+                Text("Your response has been recorded successfully")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Spacer()
+        }
+        .padding()
+        .background(.green.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .transition(.opacity.combined(with: .scale))
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                withAnimation {
+                    showSuccessMessage = false
+                }
+            }
+        }
+    }
+    
+    // MARK: - Error Banner
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .font(.system(size: 16))
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Response Failed")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Spacer()
+            
+            Button("Dismiss") {
+                errorMessage = nil
+            }
+            .font(.caption)
+            .foregroundStyle(.red)
+        }
+        .padding()
+        .background(.red.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .transition(.opacity.combined(with: .scale))
     }
     
     // MARK: - Header Section
@@ -162,6 +263,7 @@ struct InteractionDetailView: View {
                                 Rectangle()
                                     .fill(getOptionColor(index: index))
                                     .frame(width: geometry.size.width * CGFloat(percentage) / 100, height: 8)
+                                    .animation(.easeInOut(duration: 0.5), value: percentage)
                             }
                             .clipShape(Capsule())
                         }
@@ -246,7 +348,9 @@ struct InteractionDetailView: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
                     ForEach(interaction.options, id: \.self) { option in
                         Button {
-                            submitResponse(option)
+                            Task {
+                                await submitResponse(option)
+                            }
                         } label: {
                             Text(option)
                                 .font(.subheadline)
@@ -258,12 +362,15 @@ struct InteractionDetailView: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
+                        .disabled(isSubmittingResponse)
                     }
                 }
             } else {
                 HStack(spacing: 12) {
                     Button {
-                        submitResponse("Yes")
+                        Task {
+                            await submitResponse("Yes")
+                        }
                     } label: {
                         Text("Accept")
                             .font(.subheadline)
@@ -275,9 +382,12 @@ struct InteractionDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
+                    .disabled(isSubmittingResponse)
                     
                     Button {
-                        submitResponse("No")
+                        Task {
+                            await submitResponse("No")
+                        }
                     } label: {
                         Text("Decline")
                             .font(.subheadline)
@@ -289,10 +399,31 @@ struct InteractionDetailView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                     }
                     .buttonStyle(.plain)
+                    .disabled(isSubmittingResponse)
                 }
             }
         }
         .padding()
+        .background(Color(.systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+    
+    // MARK: - Submitting Response Section
+    private var submittingResponseSection: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .scaleEffect(1.2)
+            
+            Text("Submitting Response...")
+                .font(.headline)
+                .fontWeight(.medium)
+            
+            Text("Please wait while we record your response")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -315,20 +446,40 @@ struct InteractionDetailView: View {
         return colors[index % colors.count]
     }
     
-    private func submitResponse(_ value: String) {
+    // MARK: - API Integration Method
+    @MainActor
+    private func submitResponse(_ value: String) async {
         guard let currentUser = currentUser else { return }
         
-        let response = InteractionResponse(
-            value: value,
-            user: currentUser,
-            interaction: interaction
-        )
+        isSubmittingResponse = true
+        errorMessage = nil
         
-        modelContext.insert(response)
-        try? modelContext.save()
+        do {
+            let response = try await repository.submitInteractionResponse(
+                interactionId: interaction.id,
+                value: value
+            )
+            
+            // Add response to local interaction
+            interaction.responses.append(response)
+            
+            // Show success message
+            withAnimation {
+                showSuccessMessage = true
+            }
+            
+        } catch {
+            let errorMsg = repository.handleError(error)
+            withAnimation {
+                errorMessage = errorMsg
+            }
+        }
+        
+        isSubmittingResponse = false
     }
 }
 
+// Keep existing ResponseRow unchanged
 struct ResponseRow: View {
     let response: InteractionResponse
     

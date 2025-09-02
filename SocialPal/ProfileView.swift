@@ -6,9 +6,17 @@
 //
 
 
+//
+//  ProfileViewIntegration.swift
+//  SocialPal
+//
+//  ProfileView API Integration Only
+//
+
 import SwiftUI
 import SwiftData
 
+// MARK: - Updated ProfileView with API Integration
 struct ProfileView: View {
     @Bindable var user: User
     let interactions: [Interaction]
@@ -16,17 +24,29 @@ struct ProfileView: View {
     
     @State private var showingAddHobby = false
     @State private var newHobby = ""
+    @State private var isUpdatingHobbies = false
+    @State private var errorMessage: String?
+    
+    // Repository injection
+    @State private var repository: SocialPalRepository
+    
+    init(user: User, interactions: [Interaction], modelContext: ModelContext, repository: SocialPalRepository? = nil) {
+        self.user = user
+        self.interactions = interactions
+        self.modelContext = modelContext
+        self._repository = State(initialValue: repository ?? SocialPalRepository(modelContext: modelContext))
+    }
     
     private var userStats: UserStats {
         let created = interactions.filter { $0.creator?.id == user.id }.count
-        let participated = interactions.filter { 
+        let participated = interactions.filter {
             $0.participants.contains { $0.id == user.id } && $0.creator?.id != user.id
         }.count
         let responses = interactions.reduce(0) { sum, interaction in
             sum + interaction.responses.filter { $0.user?.id == user.id }.count
         }
-        let chats = interactions.filter { 
-            !$0.chatMessages.filter { $0.author?.id == user.id }.isEmpty 
+        let chats = interactions.filter {
+            !$0.chatMessages.filter { $0.author?.id == user.id }.isEmpty
         }.count
         
         return UserStats(created: created, participated: participated, responses: responses, chats: chats)
@@ -40,6 +60,11 @@ struct ProfileView: View {
                 
                 // Activity Stats
                 activityStats
+                
+                // Error Message Banner
+                if let errorMessage = errorMessage {
+                    errorBanner(errorMessage)
+                }
             }
             .padding(.horizontal)
             .padding(.top, 16)
@@ -95,90 +120,113 @@ struct ProfileView: View {
             }
             
             // Team & Skills
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Team:")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Text(user.team)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                    Spacer()
-                }
-                
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Skills:")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
-                        ForEach(user.skills, id: \.self) { skill in
-                            Text(skill)
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Color.blue.opacity(0.1))
-                                .foregroundStyle(.blue)
-                                .clipShape(Capsule())
-                        }
-                    }
-                }
-            }
+            teamAndSkillsSection
             
-            // Hobbies
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Hobbies & Interests:")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    
-                    Spacer()
-                    
-                    Button {
-                        showingAddHobby = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus")
-                                .font(.caption)
-                            Text("Add")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                        }
-                        .foregroundStyle(.blue)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.blue.opacity(0.1))
-                        .clipShape(Capsule())
-                    }
-                }
-                
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
-                    ForEach(user.hobbies, id: \.self) { hobby in
-                        HStack(spacing: 4) {
-                            Text(hobby)
-                                .font(.caption)
-                            
-                            Button {
-                                removeHobby(hobby)
-                            } label: {
-                                Image(systemName: "xmark")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color(.systemGray5))
-                        .foregroundStyle(.primary)
-                        .clipShape(Capsule())
-                    }
-                }
-            }
+            // Hobbies with API Integration
+            hobbiesSection
         }
         .padding()
         .background(Color(.systemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+    
+    // MARK: - Team & Skills Section
+    private var teamAndSkillsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Team:")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text(user.team)
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                Spacer()
+            }
+            
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Skills:")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
+                    ForEach(user.skills, id: \.self) { skill in
+                        Text(skill)
+                            .font(.caption)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Color.blue.opacity(0.1))
+                            .foregroundStyle(.blue)
+                            .clipShape(Capsule())
+                    }
+                }
+            }
+        }
+    }
+    
+    // MARK: - Hobbies Section with API Integration
+    private var hobbiesSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Hobbies & Interests:")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                
+                Spacer()
+                
+                // Add Hobby Button with Loading State
+                Button {
+                    showingAddHobby = true
+                } label: {
+                    HStack(spacing: 4) {
+                        if isUpdatingHobbies {
+                            ProgressView()
+                                .scaleEffect(0.8)
+                                .frame(width: 12, height: 12)
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.caption)
+                        }
+                        Text("Add")
+                            .font(.caption)
+                            .fontWeight(.medium)
+                    }
+                    .foregroundStyle(isUpdatingHobbies ? .secondary : Color.blue)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background((isUpdatingHobbies ? Color.gray : Color.blue).opacity(0.1))
+                    .clipShape(Capsule())
+                }
+                .disabled(isUpdatingHobbies)
+            }
+            
+            // Hobbies Grid with Remove Functionality
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 6) {
+                ForEach(user.hobbies, id: \.self) { hobby in
+                    HStack(spacing: 4) {
+                        Text(hobby)
+                            .font(.caption)
+                        
+                        Button {
+                            Task {
+                                await removeHobby(hobby)
+                            }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2)
+                                .foregroundStyle(isUpdatingHobbies ? .quaternary : .secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isUpdatingHobbies)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color(.systemGray5))
+                    .foregroundStyle(isUpdatingHobbies ? .secondary : .primary)
+                    .clipShape(Capsule())
+                    .opacity(isUpdatingHobbies ? 0.6 : 1.0)
+                }
+            }
+        }
     }
     
     // MARK: - Activity Stats
@@ -200,17 +248,74 @@ struct ProfileView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
     
+    // MARK: - Error Banner
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+                .font(.system(size: 16))
+            
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Update Failed")
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            
+            Spacer()
+            
+            Button("Dismiss") {
+                errorMessage = nil
+            }
+            .font(.caption)
+            .foregroundStyle(.blue)
+        }
+        .padding()
+        .background(.orange.opacity(0.1))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .transition(.opacity.combined(with: .scale))
+    }
+    
     // MARK: - Add Hobby Sheet
     private var addHobbySheet: some View {
         NavigationStack {
             VStack(spacing: 20) {
-                TextField("Enter a hobby or interest", text: $newHobby)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit {
-                        addHobby()
-                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("New Hobby")
+                        .font(.headline)
+                        .fontWeight(.semibold)
+                    
+                    TextField("Enter a hobby or interest", text: $newHobby)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit {
+                            Task {
+                                await addHobby()
+                            }
+                        }
+                        .disabled(isUpdatingHobbies)
+                    
+                    Text("Add activities, interests, or skills that help teammates connect with you.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
                 
                 Spacer()
+                
+                // Loading indicator in sheet
+                if isUpdatingHobbies {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                            .scaleEffect(0.9)
+                        Text("Updating hobbies...")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding()
+                }
             }
             .padding()
             .navigationTitle("Add Hobby")
@@ -218,40 +323,78 @@ struct ProfileView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
-                        showingAddHobby = false
-                        newHobby = ""
+                        dismissAddHobbySheet()
                     }
+                    .disabled(isUpdatingHobbies)
                 }
                 
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        addHobby()
+                        Task {
+                            await addHobby()
+                        }
                     }
-                    .disabled(newHobby.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(newHobby.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isUpdatingHobbies)
+                    .fontWeight(.semibold)
                 }
             }
         }
-        .presentationDetents([.height(200)])
+        .presentationDetents([.height(280)])
+        .interactiveDismissDisabled(isUpdatingHobbies)
+    }
+    
+    // MARK: - API Integration Methods
+    
+    @MainActor
+    private func addHobby() async {
+        let trimmedHobby = newHobby.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedHobby.isEmpty && !user.hobbies.contains(trimmedHobby) else { return }
+        
+        isUpdatingHobbies = true
+        errorMessage = nil
+        
+        let updatedHobbies = user.hobbies + [trimmedHobby]
+        
+        do {
+            let result = try await repository.updateCurrentUserHobbies(updatedHobbies)
+            user.hobbies = result
+            
+            // Success - dismiss sheet
+            dismissAddHobbySheet()
+        } catch {
+            errorMessage = repository.handleError(error)
+            isUpdatingHobbies = false
+        }
+    }
+    
+    @MainActor
+    private func removeHobby(_ hobby: String) async {
+        isUpdatingHobbies = true
+        errorMessage = nil
+        
+        let updatedHobbies = user.hobbies.filter { $0 != hobby }
+        
+        do {
+            let result = try await repository.updateCurrentUserHobbies(updatedHobbies)
+            user.hobbies = result
+        } catch {
+            errorMessage = repository.handleError(error)
+        }
+        
+        isUpdatingHobbies = false
     }
     
     // MARK: - Helper Methods
-    private func addHobby() {
-        let trimmed = newHobby.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty && !user.hobbies.contains(trimmed) else { return }
-        
-        user.hobbies.append(trimmed)
-        try? modelContext.save()
-        
-        newHobby = ""
-        showingAddHobby = false
-    }
     
-    private func removeHobby(_ hobby: String) {
-        user.hobbies.removeAll { $0 == hobby }
-        try? modelContext.save()
+    private func dismissAddHobbySheet() {
+        showingAddHobby = false
+        newHobby = ""
+        errorMessage = nil
+        isUpdatingHobbies = false
     }
 }
 
+// Keep existing StatCard and UserStats unchanged
 struct StatCard: View {
     let title: String
     let value: Int

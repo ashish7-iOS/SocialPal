@@ -19,9 +19,8 @@ struct ContentView: View {
     @Query(sort: \Document.title) private var documents: [Document]
     @Query(sort: \Event.startDate) private var events: [Event]
     
-    var currentUser: User? {
-        users.first { $0.isCurrentUser }
-    }
+    @State private var currentUser: User?
+
     var body: some View {
         TabView(selection: $viewModel.currentTab) {
             ForEach(AppViewModel.Tab.allCases, id: \.self) { tab in
@@ -50,10 +49,6 @@ struct ContentView: View {
         .sheet(isPresented: $viewModel.showCommandPalette) {
             CommandPaletteView(
                 viewModel: commandViewModel,
-                users: users,
-                interactions: interactions,
-                documents: documents,
-                events: events,
                 onDismiss: {
                     viewModel.showCommandPalette = false
                     commandViewModel.reset()
@@ -72,23 +67,23 @@ struct ContentView: View {
                     startInteraction(type: type)
                     viewModel.showCommandPalette = false
                     commandViewModel.reset()
-                }
+                },
+                modelContext: modelContext
             )
         }
         .sheet(isPresented: $viewModel.showInteractionModal) {
             InteractionCreationView(
                 viewModel: interactionViewModel,
-                users: users.filter { !$0.isCurrentUser },
                 currentUser: currentUser,
                 onDismiss: {
                     viewModel.showInteractionModal = false
                     interactionViewModel.reset()
                 },
-                onSend: { interaction in
-                    createInteraction(interaction)
+                onSend: {
                     viewModel.showInteractionModal = false
                     interactionViewModel.reset()
-                }
+                },
+                modelContext: modelContext
             )
         }
         .sheet(item: Binding<User?>(
@@ -104,10 +99,15 @@ struct ContentView: View {
             get: { viewModel.selectedInteraction },
             set: { viewModel.selectedInteraction = $0 }
         )) { interaction in
-            InteractionDetailView(interaction: interaction, currentUser: currentUser) { interaction in
-                viewModel.currentChat = ChatSession(interaction: interaction, messages: Array(interaction.chatMessages))
-                viewModel.selectedInteraction = nil
-            }
+            InteractionDetailView(
+                interaction: interaction,
+                currentUser: currentUser,
+                onOpenChat: { interaction in
+                    viewModel.currentChat = ChatSession(interaction: interaction, messages: Array(interaction.chatMessages))
+                    viewModel.selectedInteraction = nil
+                },
+                modelContext: modelContext  // Add this line
+            )
         }
         .sheet(item: Binding<ChatSession?>(
             get: { viewModel.currentChat },
@@ -115,15 +115,16 @@ struct ContentView: View {
         )) { chatSession in
             ChatView(chatSession: chatSession, currentUser: currentUser, modelContext: modelContext)
         }
-        
+        .task {
+            await loadCurrentUser()
+        }
     }
-    
+
     @ViewBuilder
     private func getTabContent(for tab: AppViewModel.Tab) -> some View {
         switch tab {
         case .home:
             HomeView(
-                interactions: interactions,
                 currentUser: currentUser,
                 onCreateInteraction: { type in
                     startInteraction(type: type)
@@ -133,17 +134,18 @@ struct ContentView: View {
                 },
                 onOpenChat: { interaction in
                     viewModel.currentChat = ChatSession(interaction: interaction, messages: Array(interaction.chatMessages))
-                }
+                },
+                modelContext: modelContext
             )
         case .directory:
             DirectoryView(
-                users: users.filter { !$0.isCurrentUser },
                 onUserTap: { user in
                     viewModel.selectedUser = user
                 },
                 onStartInteraction: { user in
                     startInteractionWith(user: user)
-                }
+                },
+                modelContext: modelContext
             )
         case .interactions:
             InteractionsView(
@@ -223,10 +225,18 @@ struct ContentView: View {
             }
     }
     
+    private func loadCurrentUser() async {
+        do {
+            currentUser = try await SocialPalRepository(modelContext: modelContext).fetchCurrentUser()
+        } catch {
+            // Handle error or fallback to local data
+        }
+    }
+    
     // MARK: - Helper Methods
     private func startInteraction(type: InteractionType) {
         interactionViewModel.type = type
-        interactionViewModel.selectedRecipients = intelligentRecipientSelection(for: type)
+        interactionViewModel.selectedRecipients = [] // Remove local targeting
         viewModel.showInteractionModal = true
     }
     
@@ -236,69 +246,69 @@ struct ContentView: View {
         viewModel.showInteractionModal = true
     }
     
-    private func intelligentRecipientSelection(for type: InteractionType) -> [User] {
-        guard let currentUser = currentUser else { return [] }
-        
-        let otherUsers = users.filter { !$0.isCurrentUser }
-        
-        let scoredUsers = otherUsers.map { user -> (User, Double) in
-            var score = 0.0
-            
-            // Hobby overlap (50% weight)
-            let commonHobbies = Set(currentUser.hobbies).intersection(Set(user.hobbies))
-            score += Double(commonHobbies.count) * 0.5
-            
-            // Team proximity (20% weight)
-            if currentUser.team == user.team {
-                score += 0.2
-            } else if currentUser.team.components(separatedBy: " ").first == user.team.components(separatedBy: " ").first {
-                score += 0.1
-            }
-            
-            // Past interactions (30% weight)
-            let pastInteractions = interactions.filter { interaction in
-                (interaction.creator?.id == currentUser.id && interaction.participants.contains { $0.id == user.id }) ||
-                (interaction.creator?.id == user.id && interaction.participants.contains { $0.id == currentUser.id })
-            }.count
-            score += min(Double(pastInteractions) / 5.0, 1.0) * 0.3
-            
-            return (user, score)
-        }
-        
-        return scoredUsers
-            .sorted { $0.1 > $1.1 }
-            .prefix(5)
-            .map { $0.0 }
-    }
-    
-    private func createInteraction(_ newInteraction: (type: InteractionType, prompt: String, options: [String], recipients: [User])) {
-        guard let currentUser = currentUser else { return }
-        
-        let interaction = Interaction(
-            type: newInteraction.type,
-            prompt: newInteraction.prompt,
-            options: newInteraction.options,
-            creator: currentUser,
-            participants: newInteraction.recipients
-        )
-        
-        modelContext.insert(interaction)
-        
-        // Create initial chat message
-        let initialMessage = ChatMessage(
-            body: "I started this \(newInteraction.type.rawValue): \"\(newInteraction.prompt)\"",
-            author: currentUser,
-            interaction: interaction
-        )
-        modelContext.insert(initialMessage)
-        
-        try? modelContext.save()
-        
-        // Simulate notification after delay
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-            simulateNotification()
-        }
-    }
+//    private func intelligentRecipientSelection(for type: InteractionType) -> [User] {
+//        guard let currentUser = currentUser else { return [] }
+//        
+//        let otherUsers = users.filter { !$0.isCurrentUser }
+//        
+//        let scoredUsers = otherUsers.map { user -> (User, Double) in
+//            var score = 0.0
+//            
+//            // Hobby overlap (50% weight)
+//            let commonHobbies = Set(currentUser.hobbies).intersection(Set(user.hobbies))
+//            score += Double(commonHobbies.count) * 0.5
+//            
+//            // Team proximity (20% weight)
+//            if currentUser.team == user.team {
+//                score += 0.2
+//            } else if currentUser.team.components(separatedBy: " ").first == user.team.components(separatedBy: " ").first {
+//                score += 0.1
+//            }
+//            
+//            // Past interactions (30% weight)
+//            let pastInteractions = interactions.filter { interaction in
+//                (interaction.creator?.id == currentUser.id && interaction.participants.contains { $0.id == user.id }) ||
+//                (interaction.creator?.id == user.id && interaction.participants.contains { $0.id == currentUser.id })
+//            }.count
+//            score += min(Double(pastInteractions) / 5.0, 1.0) * 0.3
+//            
+//            return (user, score)
+//        }
+//        
+//        return scoredUsers
+//            .sorted { $0.1 > $1.1 }
+//            .prefix(5)
+//            .map { $0.0 }
+//    }
+//    
+//    private func createInteraction(_ newInteraction: (type: InteractionType, prompt: String, options: [String], recipients: [User])) {
+//        guard let currentUser = currentUser else { return }
+//        
+//        let interaction = Interaction(
+//            type: newInteraction.type,
+//            prompt: newInteraction.prompt,
+//            options: newInteraction.options,
+//            creator: currentUser,
+//            participants: newInteraction.recipients
+//        )
+//        
+//        modelContext.insert(interaction)
+//        
+//        // Create initial chat message
+//        let initialMessage = ChatMessage(
+//            body: "I started this \(newInteraction.type.rawValue): \"\(newInteraction.prompt)\"",
+//            author: currentUser,
+//            interaction: interaction
+//        )
+//        modelContext.insert(initialMessage)
+//        
+//        try? modelContext.save()
+//        
+//        // Simulate notification after delay
+//        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+//            simulateNotification()
+//        }
+//    }
     
     private func respondToInteraction(_ interaction: Interaction, response: String) {
         guard let currentUser = currentUser else { return }
