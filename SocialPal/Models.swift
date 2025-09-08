@@ -344,6 +344,12 @@ class CommandPaletteViewModel {
         results = []
         selectedIndex = -1
     }
+    
+    // Remove the local search method since we're now using API
+    func clearResults() {
+        results = []
+        selectedIndex = -1
+    }
 }
 
 @Model

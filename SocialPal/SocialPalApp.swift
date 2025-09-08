@@ -33,7 +33,7 @@ struct SocialPalApp: App {
             ContentView()
                 .modelContainer(modelContainer)
                 .onAppear {
-                    seedDataIfNeeded()
+                  seedDataIfNeeded()
                 }
         }
     }

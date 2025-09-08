@@ -6,13 +6,37 @@
 //
 
 import SwiftUI
+import SwiftData
 
+//
+//  DirectoryViewIntegration.swift
+//  SocialPal
+//
+//  DirectoryView API Integration Only
+//
+
+
+// MARK: - Updated DirectoryView with API Integration
 struct DirectoryView: View {
-    let users: [User]
     let onUserTap: (User) -> Void
     let onStartInteraction: (User) -> Void
     
     @State private var searchText = ""
+    @State private var users: [User] = []
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+    
+    // Repository injection
+    @State private var repository: SocialPalRepository
+    
+    init(onUserTap: @escaping (User) -> Void,
+         onStartInteraction: @escaping (User) -> Void,
+         repository: SocialPalRepository? = nil,
+         modelContext: ModelContext) {
+        self.onUserTap = onUserTap
+        self.onStartInteraction = onStartInteraction
+        self._repository = State(initialValue: repository ?? SocialPalRepository(modelContext: modelContext))
+    }
     
     private var filteredUsers: [User] {
         if searchText.isEmpty {
@@ -30,38 +54,25 @@ struct DirectoryView: View {
     
     var body: some View {
         VStack(spacing: 0) {
-            // Search Bar
+            // Header Section
             headerSection
+            
             // Search Bar
             customSearchBar
             
-            // User List
-            if filteredUsers.isEmpty {
-                ContentUnavailableView.search
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        ForEach(filteredUsers, id: \.id) { user in
-                            UserCard(
-                                user: user,
-                                onTap: {
-                                    onUserTap(user)
-                                },
-                                onInteractTap: {
-                                    onStartInteraction(user)
-                                }
-                            )
-                        }
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 16)
-                }
-            }
+            // Content
+            contentSection
         }
         .background(Color(.systemGroupedBackground))
+        .task {
+            await loadUsers()
+        }
+        .refreshable {
+            await loadUsers()
+        }
     }
     
-    // MARK: - Search Section
+    // MARK: - Header Section
     private var headerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -81,7 +92,7 @@ struct DirectoryView: View {
         .background(.regularMaterial)
     }
     
-    // Add this new computed property:
+    // MARK: - Search Bar
     private var customSearchBar: some View {
         HStack(spacing: 12) {
             Image(systemName: "magnifyingglass")
@@ -112,7 +123,112 @@ struct DirectoryView: View {
             alignment: .bottom
         )
     }
+    
+    // MARK: - Content Section
+    @ViewBuilder
+    private var contentSection: some View {
+        if isLoading {
+            loadingView
+        } else if let errorMessage = errorMessage {
+            errorView(errorMessage)
+        } else if filteredUsers.isEmpty && !searchText.isEmpty {
+            ContentUnavailableView.search
+        } else if users.isEmpty {
+            emptyStateView
+        } else {
+            userListView
+        }
+    }
+    
+    // MARK: - Loading View
+    private var loadingView: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .scaleEffect(1.2)
+            Text("Loading team directory...")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+    }
+    
+    // MARK: - Error View
+    private func errorView(_ message: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 48))
+                .foregroundStyle(.orange)
+            
+            Text("Unable to load directory")
+                .font(.headline)
+                .fontWeight(.semibold)
+            
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            
+            Button("Try Again") {
+                Task {
+                    await loadUsers()
+                }
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemGroupedBackground))
+    }
+    
+    // MARK: - Empty State View
+    private var emptyStateView: some View {
+        ContentUnavailableView(
+            "No Team Members",
+            systemImage: "person.2",
+            description: Text("The team directory is empty.")
+        )
+        .frame(maxHeight: .infinity)
+    }
+    
+    // MARK: - User List View
+    private var userListView: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                ForEach(filteredUsers, id: \.id) { user in
+                    UserCard(
+                        user: user,
+                        onTap: {
+                            onUserTap(user)
+                        },
+                        onInteractTap: {
+                            onStartInteraction(user)
+                        }
+                    )
+                }
+            }
+            .padding(.horizontal)
+            .padding(.top, 16)
+        }
+    }
+    
+    // MARK: - Data Loading
+    @MainActor
+    private func loadUsers() async {
+        isLoading = true
+        errorMessage = nil
+        
+        do {
+            let fetchedUsers = try await repository.fetchUsers()
+            self.users = fetchedUsers.filter { !$0.isCurrentUser }
+            self.isLoading = false
+        } catch {
+            self.errorMessage = repository.handleError(error)
+            self.isLoading = false
+        }
+    }
 }
+
 
 struct UserCard: View {
     let user: User
